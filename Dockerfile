@@ -3,17 +3,22 @@ MAINTAINER Lasse Folkersen, lassefolkersen@impute.me
 
 ARG DEBIAN_FRONTEND=noninteractive
 
+# ============================================================
+# STAGE 1: System packages and R packages (root, cached)
+# ============================================================
+
+# Install shiny (missing from base image) + other R-packages
+# Use frozen 2020 CRAN snapshot compatible with R 4.0.1
 ENV CRAN_REPO=https://packagemanager.posit.co/cran/__linux__/focal/2020-06-18
-# Install R-packages using frozen 2020 CRAN snapshot compatible with R 4.0.1
 RUN R -e "install.packages(c( \
+'shiny', \
 'DT', \
 'igraph',  \
 'jsonlite', \
 'openxlsx', \
 'R.utils', \
 'visNetwork', \
-'docstring', \
-'shiny' \
+'docstring' \
 ),dependencies=TRUE, repos = Sys.getenv('CRAN_REPO'))"
 
 #Install basic non-problematic apt-get apps
@@ -33,13 +38,6 @@ RUN R -e "install.packages(c( \
 'remotes' \
 ),dependencies=TRUE, repos = Sys.getenv('CRAN_REPO'))"
 RUN R -e "remotes::install_github('gsimchoni/kandinsky')"
-
-#Install plotly - takes forever and often fails in non-deterministic ways. 
-#All it affects is the 3D-plotting of ancestry. Doesn't affect calculations at all.
-# RUN R -e "install.packages(c( \
-# 'plotly' \
-# ),dependencies=TRUE, repos = Sys.getenv('CRAN_REPO'))"
-
 
 #Install gmailr - makes some trouble if installed together with the other R-packages
 RUN R -e "install.packages(c( \
@@ -62,11 +60,14 @@ RUN curl -fsSLO "$SUPERCRONIC_URL" \
 && mv "$SUPERCRONIC" "/usr/local/bin/${SUPERCRONIC}" \
 && ln -s "/usr/local/bin/${SUPERCRONIC}" /usr/local/bin/supercronic
 
+# ============================================================
+# STAGE 2: Create user + minimal dirs for downloads (cached)
+# Changes below here do NOT invalidate download cache
+# ============================================================
 
-#The impute.me server runs as ubuntu default user, so the docker should too
 RUN useradd ubuntu && \
-mkdir /home/ubuntu  && \
-mkdir /imputeme  && \
+mkdir /home/ubuntu && \
+mkdir /imputeme && \
 mkdir /imputeme/prs_dir && \
 mkdir /imputeme/programs && \
 chown ubuntu /home/ubuntu && \
@@ -75,6 +76,10 @@ chown ubuntu /var/lib/shiny-server
 USER ubuntu
 WORKDIR /home/ubuntu
 
+# ============================================================
+# STAGE 3: Heavy downloads (ubuntu user, rarely changes)
+# These layers are expensive - keep them stable
+# ============================================================
 
 #get impute2
 WORKDIR /imputeme/programs
@@ -83,14 +88,12 @@ gunzip impute_v2.3.2_x86_64_static.tgz && \
 tar -xvf impute_v2.3.2_x86_64_static.tar && \
 rm impute_v2.3.2_x86_64_static.tar
 
-
 #get impute2 dynamic (necessary to run in dockers on windows-machines)
 WORKDIR /imputeme/programs
 RUN wget https://mathgen.stats.ox.ac.uk/impute/impute_v2.3.2_x86_64_dynamic.tgz && \
 gunzip impute_v2.3.2_x86_64_dynamic.tgz && \
 tar -xvf impute_v2.3.2_x86_64_dynamic.tar && \
 rm impute_v2.3.2_x86_64_dynamic.tar
-
 
 #get the reference from 1kgenomes
 WORKDIR /imputeme/programs
@@ -111,7 +114,7 @@ RUN ln -s genetic_map_chrX_nonPAR_combined_b37.txt genetic_map_chrX_combined_b37
 ln -s ALL_1000G_phase1integrated_v3_chrX_nonPAR_impute.hap.gz ALL_1000G_phase1integrated_v3_chrX_impute.hap.gz && \
 ln -s ALL_1000G_phase1integrated_v3_chrX_nonPAR_impute.legend.gz ALL_1000G_phase1integrated_v3_chrX_impute.legend.gz
 
-#get shapeit2 v2.r904 (trying to make it work with shapeit4 as well, but seems difficult)
+#get shapeit2 v2.r904
 WORKDIR /imputeme/programs
 RUN wget https://mathgen.stats.ox.ac.uk/genetics_software/shapeit/shapeit.v2.r904.glibcv2.17.linux.tar.gz && \
 tar -zxvf shapeit.v2.r904.glibcv2.17.linux.tar.gz && \
@@ -128,7 +131,7 @@ WORKDIR /imputeme/programs
 RUN wget http://s3.amazonaws.com/plink1-assets/plink_linux_x86_64_20200103.zip && \
 unzip plink_linux_x86_64_20200103.zip
 
-#Get plink (2.0) #needed for prs freq-correction (and ideally for everything at some point in the future, but it's still too unstable to do that)
+#Get plink (2.0)
 WORKDIR /imputeme/programs
 RUN mkdir plink2 && \
 cd plink2 && \
@@ -136,27 +139,14 @@ wget http://s3.amazonaws.com/plink2-assets/alpha6/plink2_linux_avx2_20241222.zip
 unzip plink2_linux_avx2_20241222.zip && \
 rm plink2_linux_avx2_20241222.zip
 
-#Set ll to give long lists
-RUN echo "alias ll='ls -lh'" > /home/ubuntu/.bashrc
-
-#Customize the R opening slightly, by loading functions.R as default.
-#not important for pipeline running, but nice to have when operating
-#and debugging inside the container.
-RUN echo ".First <- function(){" > /home/ubuntu/.Rprofile && \
-echo "cat('\n   Welcome to impute.me!\n\n')" >> /home/ubuntu/.Rprofile && \
-echo "source('/imputeme/code/impute-me/functions.R')" >> /home/ubuntu/.Rprofile && \
-echo "}" >> /home/ubuntu/.Rprofile
-
-#Write a crontab to open using supercronic, once the docker is running
-RUN echo "*/5 * * * * Rscript /imputeme/code/impute-me/imputeme/imputation_cron_job.R > /home/ubuntu/\`date +\%Y\%m\%d\%H\%M\%S\`-impute-cron.log 2>&1" > /imputeme/programs/supercronic.txt && \
-echo "*/7 * * * * Rscript /imputeme/code/impute-me/imputeme/vcf_handling_cron_job.R > /home/ubuntu/\`date +\%Y\%m\%d\%H\%M\%S\`-vcf-cron.log 2>&1" >> /imputeme/programs/supercronic.txt && \
-echo "00 20 * * * Rscript /imputeme/code/impute-me/imputeme/deletion_cron_job.R > /home/ubuntu/\`date +\%Y\%m\%d\%H\%M\%S\`-delete-cron.log 2>&1" >> /imputeme/programs/supercronic.txt
-
+# ============================================================
+# STAGE 4: App code + local config (changes here are cheap)
+# ============================================================
 
 #copy the local code (original GitHub repo has been migrated/emptied)
 COPY --chown=ubuntu:ubuntu . /imputeme/code/impute-me/
 
-#Create directories and config required for standalone operation
+#Create directories expected by the app
 RUN mkdir -p /home/ubuntu/misc_files && \
 mkdir -p /home/ubuntu/imputations && \
 mkdir -p /home/ubuntu/data && \
@@ -174,6 +164,20 @@ echo 'routinely_delete_this <- "never"' >> /home/ubuntu/misc_files/configuration
 echo 'placeholder@example.com' > /home/ubuntu/misc_files/accepted_emails.txt && \
 touch /home/ubuntu/misc_files/submission_log.txt
 
+#Set ll to give long lists
+RUN echo "alias ll='ls -lh'" > /home/ubuntu/.bashrc
+
+#Customize the R opening slightly
+RUN echo ".First <- function(){" > /home/ubuntu/.Rprofile && \
+echo "cat('\n   Welcome to impute.me!\n\n')" >> /home/ubuntu/.Rprofile && \
+echo "source('/imputeme/code/impute-me/functions.R')" >> /home/ubuntu/.Rprofile && \
+echo "}" >> /home/ubuntu/.Rprofile
+
+#Write a crontab to open using supercronic, once the docker is running
+RUN echo "*/5 * * * * Rscript /imputeme/code/impute-me/imputeme/imputation_cron_job.R > /home/ubuntu/\`date +\%Y\%m\%d\%H\%M\%S\`-impute-cron.log 2>&1" > /imputeme/programs/supercronic.txt && \
+echo "*/7 * * * * Rscript /imputeme/code/impute-me/imputeme/vcf_handling_cron_job.R > /home/ubuntu/\`date +\%Y\%m\%d\%H\%M\%S\`-vcf-cron.log 2>&1" >> /imputeme/programs/supercronic.txt && \
+echo "00 20 * * * Rscript /imputeme/code/impute-me/imputeme/deletion_cron_job.R > /home/ubuntu/\`date +\%Y\%m\%d\%H\%M\%S\`-delete-cron.log 2>&1" >> /imputeme/programs/supercronic.txt
+
 #Expose the 3838 port
 EXPOSE 3838
 
@@ -182,5 +186,3 @@ WORKDIR /home/ubuntu
 
 #final command
 CMD shiny-server
-
-
