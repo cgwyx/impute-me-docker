@@ -130,9 +130,9 @@ unzip plink_linux_x86_64_20200103.zip
 WORKDIR /imputeme/programs
 RUN mkdir plink2 && \
 cd plink2 && \
-wget http://s3.amazonaws.com/plink2-assets/alpha2/plink2_linux_avx2.zip && \
-unzip plink2_linux_avx2.zip && \
-rm plink2_linux_avx2.zip
+wget http://s3.amazonaws.com/plink2-assets/alpha6/plink2_linux_avx2_20241222.zip && \
+unzip plink2_linux_avx2_20241222.zip && \
+rm plink2_linux_avx2_20241222.zip
 
 #Set ll to give long lists
 RUN echo "alias ll='ls -lh'" > /home/ubuntu/.bashrc
