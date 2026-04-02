@@ -145,7 +145,6 @@ RUN echo "alias ll='ls -lh'" > /home/ubuntu/.bashrc
 RUN echo ".First <- function(){" > /home/ubuntu/.Rprofile && \
 echo "cat('\n   Welcome to impute.me!\n\n')" >> /home/ubuntu/.Rprofile && \
 echo "source('/imputeme/code/impute-me/functions.R')" >> /home/ubuntu/.Rprofile && \
-echo "set_conf('defaults')" >> /home/ubuntu/.Rprofile && \
 echo "}" >> /home/ubuntu/.Rprofile
 
 #Write a crontab to open using supercronic, once the docker is running
@@ -156,7 +155,25 @@ echo "00 20 * * * Rscript /imputeme/code/impute-me/imputeme/deletion_cron_job.R 
 
 #copy the local code (original GitHub repo has been migrated/emptied)
 COPY --chown=ubuntu:ubuntu . /imputeme/code/impute-me/
-  
+
+#Create directories and config required for standalone operation
+RUN mkdir -p /home/ubuntu/misc_files && \
+mkdir -p /home/ubuntu/imputations && \
+mkdir -p /home/ubuntu/data && \
+mkdir -p /home/ubuntu/srv && \
+ln -s /imputeme/code/impute-me /home/ubuntu/srv/impute-me
+
+# Create local configuration file (required by functions.R)
+RUN echo 'maxImputations <- 3' > /home/ubuntu/misc_files/configuration.R && \
+echo 'maxImputationsInQueue <- 3' >> /home/ubuntu/misc_files/configuration.R && \
+echo 'serverRole <- "Hub"' >> /home/ubuntu/misc_files/configuration.R && \
+echo 'hubAddress <- "localhost"' >> /home/ubuntu/misc_files/configuration.R && \
+echo 'email_password <- ""' >> /home/ubuntu/misc_files/configuration.R && \
+echo 'email_address <- ""' >> /home/ubuntu/misc_files/configuration.R && \
+echo 'routinely_delete_this <- "never"' >> /home/ubuntu/misc_files/configuration.R && \
+echo 'placeholder@example.com' > /home/ubuntu/misc_files/accepted_emails.txt && \
+touch /home/ubuntu/misc_files/submission_log.txt
+
 #Expose the 3838 port
 EXPOSE 3838
 
