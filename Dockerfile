@@ -3,7 +3,8 @@ MAINTAINER Lasse Folkersen, lassefolkersen@impute.me
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# Install easy R-packages
+ENV CRAN_REPO=https://packagemanager.posit.co/cran/__linux__/focal/2020-06-18
+# Install R-packages using frozen 2020 CRAN snapshot compatible with R 4.0.1
 RUN R -e "install.packages(c( \
 'DT', \
 'igraph',  \
@@ -11,8 +12,9 @@ RUN R -e "install.packages(c( \
 'openxlsx', \
 'R.utils', \
 'visNetwork', \
-'docstring' \
-),dependencies=TRUE, repos = 'http://cran.rstudio.com/')"
+'docstring', \
+'shiny' \
+),dependencies=TRUE, repos = Sys.getenv('CRAN_REPO'))"
 
 #Install basic non-problematic apt-get apps
 RUN apt-get update && apt-get -y install \
@@ -29,14 +31,14 @@ gawk
 #Install kandinsky package, plus the remotes-package that is needed to get it
 RUN R -e "install.packages(c( \
 'remotes' \
-),dependencies=TRUE, repos = 'http://cran.rstudio.com/')"
+),dependencies=TRUE, repos = Sys.getenv('CRAN_REPO'))"
 RUN R -e "remotes::install_github('gsimchoni/kandinsky')"
 
 #Install plotly - takes forever and often fails in non-deterministic ways. 
 #All it affects is the 3D-plotting of ancestry. Doesn't affect calculations at all.
 # RUN R -e "install.packages(c( \
 # 'plotly' \
-# ),dependencies=TRUE, repos = 'http://cran.rstudio.com/')"
+# ),dependencies=TRUE, repos = Sys.getenv('CRAN_REPO'))"
 
 
 #Install gmailr - makes some trouble if installed together with the other R-packages
